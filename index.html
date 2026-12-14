@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Chess Room</title>
+<style>
+:root{color-scheme:dark;--bg:#10151d;--panel:#1a2330;--muted:#9aa9bb;--accent:#d7a85b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f4f6f8;font:16px system-ui, sans-serif;min-height:100vh}
+main{max-width:980px;margin:auto;padding:22px 16px 40px}header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:22px}
+h1{font-size:26px;margin:0} .sub{color:var(--muted);font-size:14px}
+.panel{background:var(--panel);border:1px solid #2a3747;border-radius:16px;padding:18px;margin-bottom:16px}
+button,input{font:inherit;border-radius:10px;padding:12px 14px}button{border:0;background:var(--accent);color:#171717;font-weight:750;cursor:pointer}button.secondary{background:#2a3747;color:#fff}button:disabled{opacity:.45;cursor:not-allowed}
+input{background:#0f1722;border:1px solid #3a4a5d;color:white;width:100%;text-transform:uppercase}
+.actions{display:flex;gap:10px;flex-wrap:wrap}.join{display:flex;gap:8px;margin-top:10px}.join input{max-width:220px}
+#game{display:none}.gamehead{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+#board{width:min(92vw,560px);aspect-ratio:1;display:grid;grid-template-columns:repeat(8,1fr);border:5px solid #263444;border-radius:8px;overflow:hidden;touch-action:manipulation}
+.square{border:0;border-radius:0;padding:0;display:grid;place-items:center;position:relative;font-size:clamp(27px,8vw,58px);line-height:1}
+.light{background:#eee2ce}.dark{background:#78936f}.square.selected{box-shadow:inset 0 0 0 5px #e7bd54}
+.square.target:after{content:"";width:24%;height:24%;border-radius:50%;background:#263d2c99;position:absolute}
+.square.capture:after{content:"";position:absolute;inset:4px;border:5px solid #263d2c99;border-radius:50%}
+.whitepiece{color:#fff;text-shadow:1px 2px 2px #222,-1px -1px 1px #222}.blackpiece{color:#171717;text-shadow:0 1px #fff8}
+.gamegrid{display:grid;grid-template-columns:minmax(0,560px) minmax(220px,1fr);gap:18px;align-items:start}
+#status{font-weight:700}.movebox{max-height:230px;overflow:auto;color:var(--muted);font-size:14px;white-space:pre-wrap}
+.note{color:var(--muted);font-size:13px;line-height:1.5}
+@media(max-width:760px){.gamegrid{grid-template-columns:1fr}main{padding:16px 12px}.panel{padding:14px}}
+</style></head><body><main>
+<header><div><h1>♟ Chess Room</h1><div class="sub">A private chess game for two players</div></div><div class="sub" id="connection">Not connected</div></header>
+<section class="panel" id="lobby">
+<h2 style="margin-top:0">Play a friend</h2><p class="sub">Create a room and share the invite link, or enter your friend's room code.</p>
+<div class="actions"><button id="create">Create a game</button></div>
+<div class="join"><input id="roomInput" maxlength="6" placeholder="ROOM CODE" aria-label="Room code"><button id="join">Join game</button></div>
+<p class="note" id="lobbyMsg"></p></section>
+<section id="game">
+<div class="panel gamehead"><div><div class="sub">ROOM CODE</div><strong id="roomCode" style="font-size:22px;letter-spacing:3px"></strong><div class="note" id="shareText"></div></div><div class="actions"><button class="secondary" id="copy">Copy invite link</button><button class="secondary" id="leave">Leave</button></div></div>
+<div class="gamegrid"><div class="panel"><div class="gamehead"><strong id="status">Waiting for opponent…</strong><span class="sub" id="turn"></span></div><div id="board" aria-label="Chess board"></div></div>
+<div class="panel"><h3 style="margin-top:0">Game details</h3><p id="players" class="sub">Waiting for players…</p><h3>Moves</h3><div id="moves" class="movebox">No moves yet.</div><div class="actions" style="margin-top:16px"><button class="secondary" id="newGame">Offer draw</button></div><p class="note">Tap a piece, then tap a highlighted square. Standard chess rules apply, including check, castling, en passant and promotion.</p></div></div>
+</section>
+</main>
+<script src="/config.js"></script>
+<script type="module">
+import { Chess } from "https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm";
+const $=id=>document.getElementById(id);
+let ws=null, code="", role="", chess=new Chess(), selected=null, legal=[], roomReady=false;
+const glyph={wk:"♔",wq:"♕",wr:"♖",wb:"♗",wn:"♘",wp:"♙",bk:"♚",bq:"♛",br:"♜",bb:"♝",bn:"♞",bp:"♟"};
+const tokenKey="chess-room-player-token";
+let token=localStorage.getItem(tokenKey);if(!token){token=crypto.randomUUID();localStorage.setItem(tokenKey,token)}
+function message(s){$("lobbyMsg").textContent=s}
+function showGame(){ $("lobby").style.display="none";$("game").style.display="block";$("roomCode").textContent=code;$("shareText").textContent="Share this link or send the code to your friend.";render()}
+function connect(c){code=c.toUpperCase();const backend=window.CHESS_BACKEND_URL;
+ if(!backend||backend.includes("REPLACE_WITH")){message("The multiplayer backend URL has not been configured yet.");return}
+ const wsBase=backend.replace(/^http/,"ws").replace(/\/$/,"");
+ ws=new WebSocket(`${wsBase}/ws/${code}?token=${encodeURIComponent(token)}`);
+ws.onopen=()=>$("connection").textContent="Connected";
+ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.type==="joined"){role=m.role;roomReady=true;showGame();$("players").textContent=role==="white"?"You are White.":"You are Black.";if(m.fen)chess.load(m.fen);render();if(m.history?.length)$("moves").textContent=m.history.join("\\n");}
+else if(m.type==="state"){chess.load(m.fen);render();$("moves").textContent=m.history?.length?m.history.join("\\n"):"No moves yet.";if(m.result)$("status").textContent=m.result;}
+else if(m.type==="opponent"){ $("players").textContent=m.connected?"Both players connected.":"Your opponent disconnected."; }
+else if(m.type==="error"){message(m.message);$("connection").textContent="Connection issue";}}
+ws.onclose=()=>{$("connection").textContent="Disconnected";};
+ws.onerror=()=>message("Couldn't connect. Check the room code and try again.");
+}
+async function create(){
+ message("Creating room…");
+ try {
+  const backend = window.CHESS_BACKEND_URL;
+  if (!backend || backend.includes("REPLACE_WITH") || !/^https:\/\//i.test(backend)) {
+   throw Error("The multiplayer server hasn't been connected yet. Deploy the backend Worker, then add its URL to config.js.");
+  }
+  const r = await fetch(backend.replace(/\/$/, "") + "/api/create", { method: "POST" });
+  const body = await r.text();
+  let d;
+  try { d = JSON.parse(body); }
+  catch { throw Error("The server returned an invalid response. Check that your Cloudflare Worker URL in config.js is correct and that the Worker is deployed."); }
+  if (!r.ok) throw Error(d.error || ("Server error (" + r.status + ")."));
+  if (!d.code) throw Error(d.error || "The server didn't return a room code. Check your backend deployment.");
+  history.replaceState({}, "", "/?room=" + d.code);
+  connect(d.code);
+ } catch(e) {
+  message(e.message || "Couldn't create a room. Check your internet connection and backend settings.");
+ }
+}
+$("create").onclick=create;
+$("join").onclick=()=>{const c=$("roomInput").value.trim();if(!/^[A-Z0-9]{6}$/.test(c)){message("Enter the 6-character room code.");return}history.replaceState({}, "", "/?room="+c);connect(c)};
+$("copy").onclick=async()=>{const url=location.origin+"/?room="+code;try{await navigator.clipboard.writeText(url);$("shareText").textContent="Invite link copied!";}catch{$("shareText").textContent=url}};
+$("leave").onclick=()=>{if(ws)ws.close();history.replaceState({}, "", "/");$("game").style.display="none";$("lobby").style.display="block";$("connection").textContent="Not connected";code="";role=""};
+$("newGame").onclick=()=>{if(ws?.readyState===1)ws.send(JSON.stringify({type:"draw"}))};
+function render(){const board=$("board");board.innerHTML="";const b=chess.board();const moves=chess.moves({square:selected,verbose:true});legal=moves;
+for(let r=0;r<8;r++)for(let f=0;f<8;f++){const sq="abcdefgh"[f]+(8-r),p=b[r][f];const el=document.createElement("button");el.className="square "+((r+f)%2?"dark":"light")+(selected===sq?" selected":"");el.setAttribute("aria-label",sq+(p?" "+p.color+" "+p.type:""));
+if(moves.some(m=>m.to===sq))el.classList.add(p?"capture":"target");
+if(p){el.textContent=glyph[p.color+p.type];el.classList.add(p.color==="w"?"whitepiece":"blackpiece")}
+el.onclick=()=>tap(sq);board.append(el)}
+const turn=chess.turn()==="w"?"White":"Black";$("turn").textContent=turn+" to move";
+if(chess.isGameOver())$("status").textContent=chess.isCheckmate()?(chess.turn()==="w"?"Black":"White")+" wins by checkmate":chess.isDraw()?"Draw": "Game over";
+else $("status").textContent=chess.isCheck()?"Check — "+turn+" to move":(!roomReady?"Waiting for opponent…":(role==="white"?"You are White":"You are Black")+" · "+turn+" to move");
+}
+function tap(sq){if(!roomReady||chess.isGameOver()||chess.turn()!==(role==="white"?"w":"b"))return;
+const p=chess.get(sq);if(selected&&legal.some(m=>m.to===sq)){let promotion="q";const moving=chess.get(selected);if(moving?.type==="p"&&(sq[1]==="8"||sq[1]==="1")){const answer=prompt("Promote to queen, rook, bishop or knight? (q/r/b/n)","q");promotion=["q","r","b","n"].includes((answer||"q").toLowerCase())?(answer||"q").toLowerCase():"q";}
+const move=chess.move({from:selected,to:sq,promotion});selected=null;legal=[];render();if(move&&ws?.readyState===1)ws.send(JSON.stringify({type:"move",move:{from:move.from,to:move.to,promotion:move.promotion}}));return}
+if(p&&p.color===(role==="white"?"w":"b")){selected=sq;render()}else{selected=null;render()}}
+const params=new URLSearchParams(location.search);if(params.get("room")){$("roomInput").value=params.get("room").toUpperCase();connect(params.get("room"))}
+</script></body></html>
