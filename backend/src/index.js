@@ -46,7 +46,7 @@ export class ChessRoom extends DurableObject {
     }
    if (url.pathname.startsWith("/ws/")) {
       if (request.headers.get("Upgrade") !== "websocket") return new Response("Expected WebSocket", { status: 426 });
-      const data = Object.fromEntries(await this.ctx.storage.get(["fen", "history"]));
+      const data = Object.fromEntries(await this.ctx.storage.get(["created", "fen", "history", "players"]));
       if (!data.created) return new Response("Room not found", { status: 404 });
       const token = url.searchParams.get("token");
       if (!token) return new Response("Missing player token", { status: 400 });
