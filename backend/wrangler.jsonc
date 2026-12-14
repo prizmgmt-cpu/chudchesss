@@ -1,0 +1,10 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "chess-room-backend",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-09",
+  "durable_objects": {
+    "bindings": [{ "name": "CHESS_ROOM", "class_name": "ChessRoom" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ChessRoom"] }]
+}
