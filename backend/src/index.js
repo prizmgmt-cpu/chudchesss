@@ -21,12 +21,16 @@ export default {
       if (!init.ok) return Response.json({ error: "Could not create room." }, { status: 500, headers: cors });
       return Response.json({ code }, { headers: cors });
     }
-    if (url.pathname.startsWith("/ws/")) {
-      const code = url.pathname.split("/")[2]?.toUpperCase();
-      if (!/^[A-Z0-9]{6}$/.test(code)) return new Response("Invalid room code", { status: 400 });
-      const id = env.CHESS_ROOM.idFromName(code);
-      return env.CHESS_ROOM.get(id).fetch(new Request("https://room/connect" + url.search, { headers: request.headers }));
-    }
+  if (url.pathname.startsWith("/ws/")) {
+  const code = url.pathname.split("/")[2]?.toUpperCase();
+
+  if (!/^[A-Z0-9]{6}$/.test(code)) {
+    return new Response("Invalid room code", { status: 400 });
+  }
+
+  const id = env.CHESS_ROOM.idFromName(code);
+  return env.CHESS_ROOM.get(id).fetch(request);
+}
     return new Response("Not found", { status: 404 });
   }
 };
@@ -40,7 +44,7 @@ export class ChessRoom extends DurableObject {
       if (!exists) await this.ctx.storage.put({ created: true, fen: new Chess().fen(), history: [], players: {} });
       return new Response("OK");
     }
-    if (url.pathname === "/connect") {
+   if (url.pathname.startsWith("/ws/")) {
       if (request.headers.get("Upgrade") !== "websocket") return new Response("Expected WebSocket", { status: 426 });
       const data = await this.ctx.storage.get(["created", "fen", "history", "players"]);
       if (!data.created) return new Response("Room not found", { status: 404 });
